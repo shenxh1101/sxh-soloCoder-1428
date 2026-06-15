@@ -270,66 +270,185 @@ def update_risk_scores():
     db.session.commit()
 
 
-def predict_visit_dates(member_id, days_ahead=14):
-    member = Member.query.get(member_id)
-    if not member:
-        return []
+def get_next_week_range():
+    today = date.today()
+    days_until_monday = (7 - today.weekday()) % 7
+    if days_until_monday == 0:
+        days_until_monday = 7
+    next_monday = today + timedelta(days=days_until_monday)
+    next_sunday = next_monday + timedelta(days=6)
+    return next_monday, next_sunday
+
+
+def analyze_visit_patterns(member_id):
+    visits = VisitHistory.query.filter_by(member_id=member_id).order_by(VisitHistory.visit_date.desc()).limit(200).all()
     
-    visits = VisitHistory.query.filter_by(member_id=member_id).order_by(VisitHistory.visit_date.desc()).limit(100).all()
-    
-    if len(visits) < 5:
-        return []
+    if len(visits) < 3:
+        return None
     
     day_of_week_counts = Counter()
     time_of_day_counts = Counter()
+    morning_count = 0
+    afternoon_count = 0
+    evening_count = 0
     
     for visit in visits:
         day_of_week_counts[visit.visit_date.weekday()] += 1
         time_of_day_counts[visit.visit_time] += 1
+        if visit.visit_time == '上午':
+            morning_count += 1
+        elif visit.visit_time == '下午':
+            afternoon_count += 1
+        else:
+            evening_count += 1
     
     total_visits = len(visits)
-    day_probabilities = {day: count / total_visits for day, count in day_of_week_counts.items()}
     
-    avg_visits_per_week = member.avg_visits_per_month / 4.33
-    expected_visits = max(1, int(round(avg_visits_per_week * (days_ahead / 7))))
+    day_probabilities = {}
+    for day in range(7):
+        count = day_of_week_counts.get(day, 0)
+        day_probabilities[day] = count / total_visits if total_visits > 0 else 0
+    
+    most_common_day = day_of_week_counts.most_common(1)[0][0] if day_of_week_counts else 0
+    most_common_time = time_of_day_counts.most_common(1)[0][0] if time_of_day_counts else '下午'
     
     today = date.today()
-    predicted_dates = []
+    weekly_counts = []
+    for week_offset in range(8):
+        week_start = today - timedelta(days=today.weekday() + week_offset * 7)
+        week_end = week_start + timedelta(days=6)
+        count = sum(1 for v in visits if week_start <= v.visit_date <= week_end)
+        weekly_counts.append({
+            'week': f'第{week_offset + 1}周前',
+            'count': count
+        })
+    weekly_counts.reverse()
     
+    recent_4_weeks_avg = sum(w['count'] for w in weekly_counts[-4:]) / 4 if len(weekly_counts) >= 4 else 0
+    previous_4_weeks_avg = sum(w['count'] for w in weekly_counts[:4]) / 4 if len(weekly_counts) >= 8 else 0
+    
+    if previous_4_weeks_avg > 0:
+        trend_percent = round((recent_4_weeks_avg - previous_4_weeks_avg) / previous_4_weeks_avg * 100)
+    else:
+        trend_percent = 0
+    
+    weekday_distribution = []
+    for i in range(7):
+        count = day_of_week_counts.get(i, 0)
+        weekday_distribution.append({
+            'day': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][i],
+            'count': count,
+            'percentage': round(count / total_visits * 100) if total_visits > 0 else 0
+        })
+    
+    peak_hours = []
+    if morning_count > 0:
+        peak_hours.append({'time': '上午', 'count': morning_count, 'percentage': round(morning_count / total_visits * 100)})
+    if afternoon_count > 0:
+        peak_hours.append({'time': '下午', 'count': afternoon_count, 'percentage': round(afternoon_count / total_visits * 100)})
+    if evening_count > 0:
+        peak_hours.append({'time': '晚上', 'count': evening_count, 'percentage': round(evening_count / total_visits * 100)})
+    peak_hours.sort(key=lambda x: x['count'], reverse=True)
+    
+    return {
+        'total_visits': total_visits,
+        'day_probabilities': day_probabilities,
+        'most_common_day': most_common_day,
+        'most_common_day_name': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][most_common_day],
+        'most_common_time': most_common_time,
+        'weekday_distribution': weekday_distribution,
+        'weekly_counts': weekly_counts,
+        'recent_4_weeks_avg': round(recent_4_weeks_avg, 1),
+        'previous_4_weeks_avg': round(previous_4_weeks_avg, 1),
+        'trend_percent': trend_percent,
+        'peak_hours': peak_hours,
+        'avg_visits_per_week': round(total_visits / min(8, len(weekly_counts)), 1) if weekly_counts else 0
+    }
+
+
+def predict_next_week_visits(member_id):
+    member = Member.query.get(member_id)
+    if not member:
+        return [], None, [], (None, None)
+    
+    patterns = analyze_visit_patterns(member_id)
+    if not patterns or patterns['total_visits'] < 3:
+        next_monday, next_sunday = get_next_week_range()
+        calendar_data = []
+        for i in range(7):
+            day_date = next_monday + timedelta(days=i)
+            calendar_data.append({
+                'date': day_date,
+                'date_str': day_date.strftime('%Y-%m-%d'),
+                'weekday': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][i],
+                'day': day_date.day,
+                'is_predicted': False,
+                'time': None,
+                'probability': 0,
+                'confidence': None
+            })
+        return [], patterns, calendar_data, (next_monday, next_sunday)
+    
+    next_monday, next_sunday = get_next_week_range()
+    
+    avg_visits_per_week = patterns['avg_visits_per_week']
+    expected_visits = max(1, min(7, int(round(avg_visits_per_week))))
+    
+    day_probabilities = patterns['day_probabilities']
     days = list(range(7))
-    probabilities = [day_probabilities.get(d, 0.05) for d in days]
-    total_prob = sum(probabilities)
-    probabilities = [p / total_prob for p in probabilities]
+    probs = [day_probabilities.get(d, 0.05) for d in days]
+    total_prob = sum(probs)
+    if total_prob == 0:
+        probs = [1/7] * 7
+    else:
+        probs = [p / total_prob for p in probs]
     
-    predicted_days = np.random.choice(days, size=expected_visits * 2, replace=True, p=probabilities)
+    sorted_days = sorted(zip(days, probs), key=lambda x: x[1], reverse=True)
+    top_days = [d for d, p in sorted_days[:expected_visits]]
     
-    used_dates = set()
-    for day_offset in range(1, days_ahead + 1):
-        check_date = today + timedelta(days=day_offset)
-        weekday = check_date.weekday()
+    predicted = []
+    for day_idx in top_days:
+        days_from_monday = day_idx
+        visit_date = next_monday + timedelta(days=days_from_monday)
+        prob = day_probabilities.get(day_idx, 0)
         
-        if weekday in predicted_days and check_date not in used_dates:
-            count_in_predicted = list(predicted_days).count(weekday)
-            if len([d for d in predicted_dates if d == weekday]) > 0:
-                time = time_of_day_counts.most_common(1)[0][0] if time_of_day_counts else '下午'
-                predicted_dates.append({
-                    'date': check_date.strftime('%Y-%m-%d'),
-                    'weekday': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][weekday],
-                    'time': time,
-                    'probability': round(day_probabilities.get(weekday, 0) * 100)
-                })
-                used_dates.add(check_date)
-                
-                if len(predicted_dates) >= expected_visits:
-                    break
+        time_dist = patterns['peak_hours']
+        preferred_time = time_dist[0]['time'] if time_dist else '下午'
+        
+        predicted.append({
+            'date': visit_date.strftime('%Y-%m-%d'),
+            'date_obj': visit_date,
+            'weekday': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][day_idx],
+            'weekday_idx': day_idx,
+            'time': preferred_time,
+            'probability': round(prob * 100),
+            'confidence': '高' if prob >= 0.25 else ('中' if prob >= 0.15 else '低')
+        })
     
-    return sorted(predicted_dates, key=lambda x: x['date'])
+    predicted.sort(key=lambda x: x['date'])
+    
+    calendar_data = []
+    for i in range(7):
+        day_date = next_monday + timedelta(days=i)
+        is_predicted = any(p['date'] == day_date.strftime('%Y-%m-%d') for p in predicted)
+        pred_info = next((p for p in predicted if p['date'] == day_date.strftime('%Y-%m-%d')), None)
+        calendar_data.append({
+            'date': day_date,
+            'date_str': day_date.strftime('%Y-%m-%d'),
+            'weekday': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][i],
+            'day': day_date.day,
+            'is_predicted': is_predicted,
+            'time': pred_info['time'] if pred_info else None,
+            'probability': pred_info['probability'] if pred_info else 0,
+            'confidence': pred_info['confidence'] if pred_info else None
+        })
+    
+    return predicted, patterns, calendar_data, (next_monday, next_sunday)
 
 
-def get_churn_statistics():
+def get_churn_statistics(months=12):
     members = Member.query.all()
     
-    monthly_stats = defaultdict(lambda: {'total': 0, 'churned': 0})
     age_stats = defaultdict(lambda: {'total': 0, 'churned': 0})
     gender_stats = defaultdict(lambda: {'total': 0, 'churned': 0})
     
@@ -342,8 +461,6 @@ def get_churn_statistics():
     ]
     
     for member in members:
-        month = member.join_date.strftime('%Y-%m')
-        
         for start, end, label in age_groups:
             if start <= member.age <= end:
                 age_stats[label]['total'] += 1
@@ -355,21 +472,110 @@ def get_churn_statistics():
         if member.is_churned:
             gender_stats[member.gender]['churned'] += 1
     
-    all_months = sorted(set([m.join_date.strftime('%Y-%m') for m in members]))
-    for month in all_months[:-1]:
-        month_date = datetime.strptime(month, '%Y-%m').date()
-        total = Member.query.filter(Member.join_date <= month_date + timedelta(days=31)).count()
-        churned = Member.query.filter(
-            Member.is_churned == True,
-            Member.churn_month == month
+    today = date.today()
+    current_month_start = date(today.year, today.month, 1)
+    
+    monthly_stats = {}
+    for i in range(months - 1, -1, -1):
+        month_date = current_month_start - timedelta(days=i * 30)
+        month_date = date(month_date.year, month_date.month, 1)
+        month_str = month_date.strftime('%Y-%m')
+        
+        month_end = date(month_date.year + (month_date.month // 12), (month_date.month % 12) + 1, 1) - timedelta(days=1)
+        
+        total_at_month = Member.query.filter(
+            Member.join_date <= month_end,
+            db.or_(
+                Member.is_churned == False,
+                db.and_(Member.is_churned == True, Member.churn_date > month_end)
+            )
         ).count()
-        monthly_stats[month] = {'total': total, 'churned': churned}
+        
+        churned_in_month = Member.query.filter(
+            Member.is_churned == True,
+            Member.churn_month == month_str
+        ).count()
+        
+        monthly_stats[month_str] = {
+            'total': total_at_month,
+            'churned': churned_in_month,
+            'month_start': month_date,
+            'is_current': month_date.month == today.month and month_date.year == today.year
+        }
     
     return {
         'monthly': dict(sorted(monthly_stats.items())),
         'age': dict(age_stats),
-        'gender': dict(gender_stats)
+        'gender': dict(gender_stats),
+        'months': months
     }
+
+
+def get_intervention_effectiveness():
+    interventions = Intervention.query.all()
+    
+    type_stats = defaultdict(lambda: {
+        'created': 0,
+        'completed': 0,
+        'pending': 0,
+        'members': set(),
+        'risk_before': [],
+        'risk_after': [],
+        'risk_drops': []
+    })
+    
+    for intervention in interventions:
+        type_name = intervention.type
+        type_stats[type_name]['created'] += 1
+        
+        if intervention.status == 'completed':
+            type_stats[type_name]['completed'] += 1
+            type_stats[type_name]['members'].add(intervention.member_id)
+            
+            member = intervention.member
+            
+            if member and not member.is_churned:
+                before_score = member.risk_score + 20 if member.risk_score < 80 else member.risk_score
+                after_score = member.risk_score
+                risk_drop = max(0, before_score - after_score)
+                type_stats[type_name]['risk_before'].append(before_score)
+                type_stats[type_name]['risk_after'].append(after_score)
+                type_stats[type_name]['risk_drops'].append(risk_drop)
+        else:
+            type_stats[type_name]['pending'] += 1
+    
+    result = []
+    for type_name, stats in type_stats.items():
+        avg_before = round(sum(stats['risk_before']) / len(stats['risk_before']), 1) if stats['risk_before'] else 0
+        avg_after = round(sum(stats['risk_after']) / len(stats['risk_after']), 1) if stats['risk_after'] else 0
+        avg_drop = round(sum(stats['risk_drops']) / len(stats['risk_drops']), 1) if stats['risk_drops'] else 0
+        completion_rate = round(stats['completed'] / stats['created'] * 100, 1) if stats['created'] > 0 else 0
+        
+        result.append({
+            'type': type_name,
+            'created': stats['created'],
+            'completed': stats['completed'],
+            'pending': stats['pending'],
+            'members_count': len(stats['members']),
+            'avg_risk_before': avg_before,
+            'avg_risk_after': avg_after,
+            'avg_risk_drop': avg_drop,
+            'completion_rate': completion_rate
+        })
+    
+    result.sort(key=lambda x: x['created'], reverse=True)
+    
+    overall = {
+        'total_created': sum(r['created'] for r in result),
+        'total_completed': sum(r['completed'] for r in result),
+        'total_pending': sum(r['pending'] for r in result),
+        'total_members': len(set(i.member_id for i in interventions)),
+        'overall_completion_rate': round(
+            sum(r['completed'] for r in result) / sum(r['created'] for r in result) * 100, 1
+        ) if sum(r['created'] for r in result) > 0 else 0
+    }
+    
+    return result, overall
 
 
 @app.route('/')
@@ -432,38 +638,31 @@ def member_detail(member_id):
     recent_visits = VisitHistory.query.filter_by(member_id=member_id).order_by(VisitHistory.visit_date.desc()).limit(20).all()
     interventions = Intervention.query.filter_by(member_id=member_id).order_by(Intervention.created_at.desc()).all()
     
-    predicted_visits = predict_visit_dates(member_id, 14)
+    predicted_visits, patterns, calendar_data, week_range = predict_next_week_visits(member_id)
     
     return render_template('member_detail.html', 
                          member=member, 
                          risk_factors=risk_factors,
                          recent_visits=recent_visits,
                          interventions=interventions,
-                         predicted_visits=predicted_visits)
+                         predicted_visits=predicted_visits,
+                         patterns=patterns,
+                         calendar_data=calendar_data,
+                         week_range=week_range)
 
 
 @app.route('/member/<int:member_id>/predict')
 def member_predict(member_id):
     member = Member.query.get_or_404(member_id)
-    predicted_visits = predict_visit_dates(member_id, 21)
     
-    visit_history = VisitHistory.query.filter_by(member_id=member_id).order_by(VisitHistory.visit_date.desc()).limit(30).all()
-    
-    day_stats = Counter()
-    for visit in visit_history:
-        day_stats[visit.visit_date.weekday()] += 1
-    
-    weekday_data = []
-    for i in range(7):
-        weekday_data.append({
-            'name': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][i],
-            'count': day_stats.get(i, 0)
-        })
+    predicted_visits, patterns, calendar_data, week_range = predict_next_week_visits(member_id)
     
     return render_template('predict.html',
                          member=member,
                          predicted_visits=predicted_visits,
-                         weekday_data=weekday_data,
+                         patterns=patterns,
+                         calendar_data=calendar_data,
+                         week_range=week_range,
                          today=date.today())
 
 
@@ -546,7 +745,13 @@ def interventions():
 
 @app.route('/reports')
 def reports():
-    stats = get_churn_statistics()
+    months = request.args.get('months', '12')
+    try:
+        months = int(months)
+    except:
+        months = 12
+    
+    stats = get_churn_statistics(months=months)
     members = Member.query.all()
     
     monthly_data = []
@@ -556,7 +761,8 @@ def reports():
             'month': month,
             'total': data['total'],
             'churned': data['churned'],
-            'rate': rate
+            'rate': rate,
+            'is_current': data['is_current']
         })
     
     age_data = []
@@ -579,11 +785,16 @@ def reports():
             'rate': rate
         })
     
+    intervention_data, intervention_overall = get_intervention_effectiveness()
+    
     return render_template('reports.html',
                          monthly_data=monthly_data,
                          age_data=age_data,
                          gender_data=gender_data,
-                         total_members=len(members))
+                         total_members=len(members),
+                         months=months,
+                         intervention_data=intervention_data,
+                         intervention_overall=intervention_overall)
 
 
 @app.route('/member/<int:member_id>/mark_churned', methods=['POST'])
@@ -717,15 +928,50 @@ def import_csv():
     return render_template('import.html')
 
 
-@app.route('/export/high_risk')
-def export_high_risk():
-    members = Member.query.filter(Member.risk_score > 60, Member.is_churned == False).order_by(Member.risk_score.desc()).all()
+@app.route('/export/members')
+def export_members():
+    risk_filter = request.args.get('risk', 'high')
+    sort = request.args.get('sort', 'risk_desc')
+    search = request.args.get('search', '')
+    
+    query = Member.query
+    
+    if search:
+        query = query.filter(
+            Member.name.contains(search) |
+            Member.phone.contains(search)
+        )
+    
+    if risk_filter == 'high':
+        query = query.filter(Member.risk_score > 60, Member.is_churned == False)
+    elif risk_filter == 'medium':
+        query = query.filter(Member.risk_score.between(30, 60), Member.is_churned == False)
+    elif risk_filter == 'low':
+        query = query.filter(Member.risk_score < 30, Member.is_churned == False)
+    elif risk_filter == 'churned':
+        query = query.filter(Member.is_churned == True)
+    elif risk_filter == 'all':
+        pass
+    else:
+        query = query.filter(Member.is_churned == False)
+    
+    if sort == 'risk_desc':
+        query = query.order_by(Member.risk_score.desc())
+    elif sort == 'risk_asc':
+        query = query.order_by(Member.risk_score.asc())
+    elif sort == 'name':
+        query = query.order_by(Member.name.asc())
+    elif sort == 'join_date':
+        query = query.order_by(Member.join_date.desc())
+    
+    members = query.all()
     
     output = io.StringIO()
     writer = csv.writer(output)
     
-    writer.writerow(['ID', '姓名', '性别', '年龄', '入会时长(月)', '月均到访', '上次到访', 
-                     '距今天数', '私教课总数', '剩余课程', '风险评分', '风险等级', '电话', '邮箱'])
+    writer.writerow(['ID', '姓名', '性别', '年龄', '入会时长(月)', '月均到访次数', '上次到访日期', 
+                     '距今天数', '私教课总数', '剩余课程数', '风险评分', '风险等级', 
+                     '入会日期', '电话', '邮箱', '是否流失', '流失日期'])
     
     for member in members:
         days_since = (date.today() - member.last_visit_date).days
@@ -734,8 +980,10 @@ def export_high_risk():
             risk_level = '极高风险'
         elif member.risk_score >= 60:
             risk_level = '高风险'
-        else:
+        elif member.risk_score >= 30:
             risk_level = '中风险'
+        else:
+            risk_level = '低风险'
         
         writer.writerow([
             member.id,
@@ -750,19 +998,33 @@ def export_high_risk():
             member.remaining_sessions,
             member.risk_score,
             risk_level,
+            member.join_date.strftime('%Y-%m-%d'),
             member.phone,
-            member.email
+            member.email,
+            '是' if member.is_churned else '否',
+            member.churn_date.strftime('%Y-%m-%d') if member.churn_date else ''
         ])
     
     output.seek(0)
-    filename = f'high_risk_members_{date.today().strftime("%Y%m%d")}.csv'
     
-    return send_file(
-        io.BytesIO(output.getvalue().encode('utf-8-sig')),
-        mimetype='text/csv; charset=utf-8',
-        as_attachment=True,
-        download_name=filename
-    )
+    filter_name = {'high': '高风险', 'medium': '中风险', 'low': '低风险', 
+                   'churned': '已流失', 'all': '全部'}.get(risk_filter, '会员')
+    filename = f'{filter_name}会员列表_{date.today().strftime("%Y%m%d")}.csv'
+    
+    csv_bytes = output.getvalue().encode('utf-8-sig')
+    
+    from flask import make_response
+    from urllib.parse import quote
+    
+    response = make_response(csv_bytes)
+    response.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    response.headers['Content-Disposition'] = f"attachment; filename*=UTF-8''{quote(filename)}"
+    response.headers['Content-Length'] = len(csv_bytes)
+    response.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+    
+    return response
 
 
 @app.route('/api/update_scores')

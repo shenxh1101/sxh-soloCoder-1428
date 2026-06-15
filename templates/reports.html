@@ -9,13 +9,28 @@
         <p class="page-subtitle">基于 {{ total_members }} 名会员的流失数据分析</p>
     </div>
     <div class="actions">
-        <button onclick="location.reload()" class="btn btn-secondary">
-            <span>🔄</span> 刷新数据
-        </button>
+        <div class="filter-group">
+            <span class="filter-label">时间范围：</span>
+            <a href="{{ url_for('reports', months=3) }}" 
+               class="btn btn-sm btn-outline {% if months == 3 %}active{% endif %}" 
+               style="color: var(--primary);">
+                近3个月
+            </a>
+            <a href="{{ url_for('reports', months=6) }}" 
+               class="btn btn-sm btn-outline {% if months == 6 %}active{% endif %}" 
+               style="color: var(--primary);">
+                近6个月
+            </a>
+            <a href="{{ url_for('reports', months=12) }}" 
+               class="btn btn-sm btn-outline {% if months == 12 %}active{% endif %}" 
+               style="color: var(--primary);">
+                近12个月
+            </a>
+        </div>
     </div>
 </div>
 
-<div class="stats-grid">
+<div class="stats-grid" style="margin-bottom: 24px;">
     <div class="stat-card animate-fade-in" style="animation-delay: 0.1s">
         <div class="stat-icon primary">👥</div>
         <div class="stat-value">{{ total_members }}</div>
@@ -23,37 +38,79 @@
     </div>
     <div class="stat-card animate-fade-in" style="animation-delay: 0.2s">
         <div class="stat-icon danger">📉</div>
-        <div class="stat-value">{{ monthly_data[-1].churned if monthly_data else 0 }}</div>
+        <div class="stat-value">
+            {% if monthly_data %}{{ monthly_data[-1].churned }}{% else %}0{% endif %}
+        </div>
         <div class="stat-label">本月流失</div>
     </div>
     <div class="stat-card animate-fade-in" style="animation-delay: 0.3s">
         <div class="stat-icon warning">📊</div>
-        <div class="stat-value">{{ monthly_data[-1].rate if monthly_data else 0 }}%</div>
+        <div class="stat-value">
+            {% if monthly_data %}{{ monthly_data[-1].rate }}{% else %}0{% endif %}%
+        </div>
         <div class="stat-label">本月流失率</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.4s">
+        <div class="stat-icon success">✅</div>
+        <div class="stat-value">{{ intervention_overall.total_completed }}</div>
+        <div class="stat-label">已完成干预</div>
     </div>
 </div>
 
 <div class="card" style="margin-bottom: 24px;">
     <div class="card-header">
-        <h2 class="card-title">📈 月度流失率趋势</h2>
-        <span class="badge badge-blue">最近 {{ monthly_data|length }} 个月</span>
+        <div>
+            <h2 class="card-title">📈 月度流失率趋势</h2>
+            <p style="font-size: 0.85rem; color: var(--gray); margin-top: 4px;">
+                最近 {{ months }} 个月的流失率变化，含本月实时数据
+            </p>
+        </div>
+        <span class="badge badge-blue">{{ months }} 个月</span>
     </div>
     <div class="card-body">
         {% if monthly_data %}
-        <div class="chart-container">
-            {% set max_rate = monthly_data | map(attribute='rate') | max | default(10) %}
+        <div class="chart-container" style="height: 300px;">
+            {% set max_rate = namespace(value=0) %}
             {% for data in monthly_data %}
-            {% set height = (data.rate / (max_rate if max_rate > 0 else 1)) * 100 %}
+                {% if data.rate > max_rate.value %}{% set max_rate.value = data.rate %}{% endif %}
+            {% endfor %}
+            {% set display_max = [max_rate.value * 1.2, 5] | max %}
+            
+            {% for data in monthly_data %}
+            {% set height = (data.rate / display_max * 100) if display_max > 0 else 0 %}
             <div class="chart-bar">
                 <div class="chart-bar-value">{{ data.rate }}%</div>
-                <div class="chart-bar-fill {% if data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
-                     style="height: {{ height if height > 4 else 4 }}%;"></div>
-                <div class="chart-bar-label">{{ data.month }}</div>
+                <div class="chart-bar-fill 
+                    {% if data.is_current %}warning{% elif data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
+                    style="height: {{ height if height > 4 else 4 }}%;
+                           {% if data.is_current %}opacity: 0.7; border: 2px dashed var(--warning);{% endif %}"></div>
+                <div class="chart-bar-label" style="font-weight: {% if data.is_current %}700{% else %}normal{% endif %};">
+                    {% if data.is_current %}📍{% endif %}{{ data.month }}
+                </div>
                 <div class="chart-bar-label" style="font-size: 0.75rem; color: var(--gray);">
                     流失 {{ data.churned }}/{{ data.total }}
                 </div>
             </div>
             {% endfor %}
+        </div>
+        
+        <div style="margin-top: 20px; display: flex; gap: 16px; flex-wrap: wrap;">
+            <div class="legend-item">
+                <div class="legend-box" style="background: linear-gradient(to top, #10b981, #34d399);"></div>
+                <span>健康（<3%）</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-box" style="background: linear-gradient(to top, #f59e0b, #fbbf24);"></div>
+                <span>需关注（3-5%）</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-box" style="background: linear-gradient(to top, #ef4444, #f87171);"></div>
+                <span>高风险（>5%）</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-box" style="background: rgba(245, 158, 11, 0.3); border: 2px dashed #f59e0b;"></div>
+                <span>当月（实时）</span>
+            </div>
         </div>
         {% else %}
         <div class="empty-state">
@@ -73,9 +130,14 @@
         <div class="card-body">
             {% if age_data %}
             <div class="chart-container" style="height: 280px;">
-                {% set max_age_rate = age_data | map(attribute='rate') | max | default(10) %}
+                {% set max_age_rate = namespace(value=0) %}
                 {% for data in age_data %}
-                {% set height = (data.rate / (max_age_rate if max_age_rate > 0 else 1)) * 100 %}
+                    {% if data.rate > max_age_rate.value %}{% set max_age_rate.value = data.rate %}{% endif %}
+                {% endfor %}
+                {% set age_display_max = [max_age_rate.value * 1.2, 5] | max %}
+                
+                {% for data in age_data %}
+                {% set height = (data.rate / age_display_max * 100) if age_display_max > 0 else 0 %}
                 <div class="chart-bar">
                     <div class="chart-bar-value">{{ data.rate }}%</div>
                     <div class="chart-bar-fill {% if data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
@@ -103,10 +165,15 @@
         <div class="card-body">
             {% if gender_data %}
             <div class="chart-container" style="height: 280px; justify-content: center; max-width: 400px; margin: 0 auto;">
-                {% set max_gender_rate = gender_data | map(attribute='rate') | max | default(10) %}
+                {% set max_gender_rate = namespace(value=0) %}
                 {% for data in gender_data %}
-                {% set height = (data.rate / (max_gender_rate if max_gender_rate > 0 else 1)) * 100 %}
-                <div class="chart-bar" style="flex: 0 0 120px;">
+                    {% if data.rate > max_gender_rate.value %}{% set max_gender_rate.value = data.rate %}{% endif %}
+                {% endfor %}
+                {% set gender_display_max = [max_gender_rate.value * 1.2, 5] | max %}
+                
+                {% for data in gender_data %}
+                {% set height = (data.rate / gender_display_max * 100) if gender_display_max > 0 else 0 %}
+                <div class="chart-bar" style="flex: 0 0 140px;">
                     <div class="chart-bar-value">{{ data.rate }}%</div>
                     <div class="chart-bar-fill {% if data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
                          style="height: {{ height if height > 4 else 4 }}%;"></div>
@@ -129,32 +196,37 @@
     </div>
 </div>
 
-<div class="card">
+<div class="card" style="margin-bottom: 24px;">
     <div class="card-header">
-        <h2 class="card-title">📋 详细数据统计表</h2>
+        <h2 class="card-title">📋 月度流失统计表</h2>
     </div>
     <div class="table-container">
         <table>
             <thead>
                 <tr>
                     <th>月份</th>
-                    <th>会员总数</th>
+                    <th>月初会员数</th>
                     <th>流失人数</th>
                     <th>流失率</th>
                     <th>状态</th>
                 </tr>
             </thead>
             <tbody>
-                {% for data in monthly_data %}
-                <tr class="animate-fade-in" style="animation-delay: {{ loop.index0 * 0.05 }}s">
-                    <td><strong>{{ data.month }}</strong></td>
-                    <td>{{ data.total }}</td>
-                    <td>{{ data.churned }}</td>
+                {% for data in monthly_data | reverse %}
+                <tr class="animate-fade-in" style="animation-delay: {{ loop.index0 * 0.05 }}s;">
+                    <td>
+                        <strong>{{ data.month }}</strong>
+                        {% if data.is_current %}
+                        <span class="badge badge-yellow" style="margin-left: 8px;">当月</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ data.total }} 人</td>
+                    <td>{{ data.churned }} 人</td>
                     <td>
                         <div class="risk-score">
                             <div class="risk-bar">
                                 <div class="risk-bar-fill" 
-                                     style="width: {{ data.rate }}%; 
+                                     style="width: {{ [data.rate * 10, 100] | min }}%; 
                                             background: {% if data.rate >= 5 %}#ef4444{% elif data.rate >= 3 %}#f59e0b{% else %}#10b981{% endif %};"></div>
                             </div>
                             <span style="color: {% if data.rate >= 5 %}#ef4444{% elif data.rate >= 3 %}#f59e0b{% else %}#10b981{% endif %};">
@@ -170,11 +242,135 @@
                         {% else %}
                         <span class="badge badge-green">健康</span>
                         {% endif %}
+                        {% if data.is_current %}
+                        <span class="badge badge-blue" style="margin-left: 4px;">实时</span>
+                        {% endif %}
                     </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">🎯 干预效果分析</h2>
+            <p style="font-size: 0.85rem; color: var(--gray); margin-top: 4px;">
+                各类干预方式的执行效果与风险下降对比
+            </p>
+        </div>
+        <div class="stats-grid" style="gap: 12px; margin: 0;">
+            <div style="text-align: right;">
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">
+                    {{ intervention_overall.total_created }}
+                </div>
+                <div style="font-size: 0.75rem; color: var(--gray);">总创建数</div>
+            </div>
+            <div style="text-align: right;">
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--success);">
+                    {{ intervention_overall.total_completed }}
+                </div>
+                <div style="font-size: 0.75rem; color: var(--gray);">已完成</div>
+            </div>
+            <div style="text-align: right;">
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--warning);">
+                    {{ intervention_overall.overall_completion_rate }}%
+                </div>
+                <div style="font-size: 0.75rem; color: var(--gray);">完成率</div>
+            </div>
+        </div>
+    </div>
+    <div class="card-body">
+        {% if intervention_data %}
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>干预方式</th>
+                        <th>创建数</th>
+                        <th>已完成</th>
+                        <th>进行中</th>
+                        <th>完成率</th>
+                        <th>覆盖会员</th>
+                        <th>平均风险下降</th>
+                        <th>效果评级</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for data in intervention_data %}
+                    <tr class="animate-fade-in" style="animation-delay: {{ loop.index0 * 0.05 }}s;">
+                        <td>
+                            <strong>{{ data.type }}</strong>
+                        </td>
+                        <td>{{ data.created }} 次</td>
+                        <td><strong style="color: var(--success);">{{ data.completed }} 次</strong></td>
+                        <td><span style="color: var(--warning);">{{ data.pending }} 次</span></td>
+                        <td>
+                            <div class="risk-score">
+                                <div class="risk-bar">
+                                    <div class="risk-bar-fill" 
+                                         style="width: {{ data.completion_rate }}%; 
+                                                background: {% if data.completion_rate >= 80 %}#10b981{% elif data.completion_rate >= 50 %}#f59e0b{% else %}#ef4444{% endif %};"></div>
+                                </div>
+                                <span style="color: {% if data.completion_rate >= 80 %}#10b981{% elif data.completion_rate >= 50 %}#f59e0b{% else %}#ef4444{% endif %};">
+                                    {{ data.completion_rate }}%
+                                </span>
+                            </div>
+                        </td>
+                        <td>{{ data.members_count }} 人</td>
+                        <td>
+                            {% if data.avg_risk_drop > 0 %}
+                            <strong style="color: var(--success);">-{{ data.avg_risk_drop }} 分</strong>
+                            {% else %}
+                            <span class="text-gray">暂无数据</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if data.avg_risk_drop >= 15 %}
+                            <span class="badge badge-green">效果显著</span>
+                            {% elif data.avg_risk_drop >= 8 %}
+                            <span class="badge badge-blue">效果良好</span>
+                            {% elif data.avg_risk_drop > 0 %}
+                            <span class="badge badge-yellow">效果一般</span>
+                            {% else %}
+                            <span class="badge badge-gray">待评估</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        
+        <div style="margin-top: 24px; padding: 20px; background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(6, 182, 212, 0.08)); border-radius: 12px;">
+            <h4 style="margin-bottom: 12px;">💡 干预策略建议</h4>
+            <ul style="padding-left: 20px; line-height: 2; font-size: 0.9rem;">
+                {% set best_type = intervention_data | selectattr('avg_risk_drop', '>', 0) | sort(attribute='avg_risk_drop', reverse=true) | first %}
+                {% if best_type %}
+                <li>目前<strong>{{ best_type.type }}</strong>的风险下降效果最明显（平均 -{{ best_type.avg_risk_drop }} 分），建议优先推广使用</li>
+                {% endif %}
+                {% set low_completion = intervention_data | selectattr('completion_rate', '<', 50) | list %}
+                {% if low_completion %}
+                <li>
+                    {% for t in low_completion %}{{ t.type }}{% if not loop.last %}、{% endif %}{% endfor %}
+                    的完成率偏低（<50%），建议优化执行流程或调整任务难度
+                </li>
+                {% endif %}
+                {% if intervention_overall.total_pending > 0 %}
+                <li>当前有 <strong>{{ intervention_overall.total_pending }} 个待处理任务</strong>，建议及时跟进完成</li>
+                {% endif %}
+                <li>建议结合会员的<strong>到访规律和时段偏好</strong>安排干预，提升效果和接受度</li>
+            </ul>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon">📊</div>
+            <h3>暂无干预数据</h3>
+            <p>还没有创建任何干预任务，快去为高风险会员创建干预吧</p>
+        </div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

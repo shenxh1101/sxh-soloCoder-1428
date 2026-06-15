@@ -9,8 +9,8 @@
         <p class="page-subtitle">实时监控500名会员的流失风险状态</p>
     </div>
     <div class="actions">
-        <a href="{{ url_for('export_high_risk') }}" class="btn btn-primary">
-            <span>📤</span> 导出高风险名单
+        <a href="{{ url_for('export_members', risk=risk_filter if risk_filter else 'high', sort=sort, search=search) }}" class="btn btn-primary" onclick="return confirm('确定要导出当前筛选的会员列表吗？')">
+            <span>📤</span> 导出当前列表
         </a>
         <button onclick="regenerateData()" class="btn btn-secondary">
             <span>🔄</span> 重新生成数据

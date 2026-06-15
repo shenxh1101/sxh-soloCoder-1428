@@ -198,25 +198,36 @@
     </div>
 </div>
 
-{% if predicted_visits %}
+{% if predicted_visits and patterns %}
 <div class="card" style="margin-bottom: 24px;">
     <div class="card-header">
-        <h2 class="card-title">未来两周到访预测</h2>
+        <div>
+            <h2 class="card-title">📅 下周到访预测</h2>
+            <p style="font-size: 0.85rem; color: var(--gray); margin-top: 4px;">
+                {{ week_range[0].strftime('%m月%d日') }} - {{ week_range[1].strftime('%m月%d日') }} · 
+                预计到访 <strong style="color: var(--success);">{{ predicted_visits|length }}</strong> 次
+            </p>
+        </div>
         <a href="{{ url_for('member_predict', member_id=member.id) }}" class="btn btn-sm btn-primary">
-            查看完整日历 →
+            查看详情 →
         </a>
     </div>
     <div class="card-body">
         <div class="predicted-list">
             {% for pred in predicted_visits %}
-            <div class="predicted-item">
+            <div class="predicted-item animate-fade-in" style="animation-delay: {{ loop.index0 * 0.1 }}s">
                 <div class="predicted-date">
                     <div class="day">{{ pred.date.split('-')[2] }}</div>
                     <div class="weekday">{{ pred.weekday }}</div>
                 </div>
                 <div class="predicted-details">
-                    <strong>预测到访时段：{{ pred.time }}</strong>
-                    <span>基于历史到访规律分析</span>
+                    <strong>预测时段：{{ pred.time }}</strong>
+                    <span>
+                        置信度：<span class="{% if pred.confidence == '高' %}text-success{% elif pred.confidence == '中' %}text-warning{% else %}text-gray{% endif %}">
+                            {{ pred.confidence }}
+                        </span>
+                        · 基于 {{ patterns.total_visits }} 条历史记录
+                    </span>
                 </div>
                 <div class="predicted-probability">
                     <div class="value">{{ pred.probability }}%</div>
@@ -225,6 +236,62 @@
             </div>
             {% endfor %}
         </div>
+        
+        <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border);">
+            <div class="info-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px;">
+                <div class="info-item">
+                    <span class="info-label">最常来星期</span>
+                    <span class="info-value" style="font-size: 1rem;">{{ patterns.most_common_day_name }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">最活跃时段</span>
+                    <span class="info-value" style="font-size: 1rem;">{{ patterns.most_common_time }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">周均到访</span>
+                    <span class="info-value" style="font-size: 1rem;">{{ patterns.avg_visits_per_week }} 次</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">近期趋势</span>
+                    <span class="info-value" style="font-size: 1rem; {% if patterns.trend_percent > 0 %}color: var(--success);{% elif patterns.trend_percent < 0 %}color: var(--danger);{% endif %}">
+                        {% if patterns.trend_percent > 0 %}↑{% elif patterns.trend_percent < 0 %}↓{% else %}→{% endif %} 
+                        {{ patterns.trend_percent }}%
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% elif patterns %}
+<div class="card" style="margin-bottom: 24px;">
+    <div class="card-header">
+        <h2 class="card-title">📅 到访规律分析</h2>
+        <a href="{{ url_for('member_predict', member_id=member.id) }}" class="btn btn-sm btn-primary">
+            查看详情 →
+        </a>
+    </div>
+    <div class="card-body">
+        <div class="info-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 16px;">
+            <div class="info-item">
+                <span class="info-label">总到访记录</span>
+                <span class="info-value" style="font-size: 1.25rem;">{{ patterns.total_visits }} 次</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">最常来星期</span>
+                <span class="info-value" style="font-size: 1.25rem;">{{ patterns.most_common_day_name }}</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">最活跃时段</span>
+                <span class="info-value" style="font-size: 1.25rem;">{{ patterns.most_common_time }}</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">周均到访</span>
+                <span class="info-value" style="font-size: 1.25rem;">{{ patterns.avg_visits_per_week }} 次</span>
+            </div>
+        </div>
+        <p style="margin-top: 16px; font-size: 0.85rem; color: var(--gray);">
+            💡 该会员到访数据较少，预测结果可能不够准确，建议积累更多数据后再查看预测
+        </p>
     </div>
 </div>
 {% endif %}
