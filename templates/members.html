@@ -1,0 +1,214 @@
+{% extends "base.html" %}
+
+{% block title %}会员管理 - FitGuard Pro{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">会员风险评估</h1>
+        <p class="page-subtitle">实时监控500名会员的流失风险状态</p>
+    </div>
+    <div class="actions">
+        <a href="{{ url_for('export_high_risk') }}" class="btn btn-primary">
+            <span>📤</span> 导出高风险名单
+        </a>
+        <button onclick="regenerateData()" class="btn btn-secondary">
+            <span>🔄</span> 重新生成数据
+        </button>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.1s">
+        <div class="stat-icon primary">👥</div>
+        <div class="stat-value">{{ stats.total }}</div>
+        <div class="stat-label">会员总数</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.2s">
+        <div class="stat-icon danger">🔴</div>
+        <div class="stat-value">{{ stats.high_risk }}</div>
+        <div class="stat-label">高风险会员</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.3s">
+        <div class="stat-icon warning">🟡</div>
+        <div class="stat-value">{{ stats.medium_risk }}</div>
+        <div class="stat-label">中风险会员</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.4s">
+        <div class="stat-icon success">🟢</div>
+        <div class="stat-value">{{ stats.low_risk }}</div>
+        <div class="stat-label">低风险会员</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.5s">
+        <div class="stat-icon info">📉</div>
+        <div class="stat-value">{{ stats.churned }}</div>
+        <div class="stat-label">已流失会员</div>
+    </div>
+</div>
+
+<div class="filters">
+    <div class="filter-group">
+        <span class="filter-label">风险等级：</span>
+        <a href="{{ url_for('members', sort=sort, search=search, risk='') }}" 
+           class="btn btn-sm btn-outline {% if not risk_filter %}active{% endif %}" 
+           style="color: var(--dark);">
+            全部
+        </a>
+        <a href="{{ url_for('members', sort=sort, search=search, risk='high') }}" 
+           class="btn btn-sm btn-outline {% if risk_filter == 'high' %}active{% endif %}" 
+           style="color: var(--danger);">
+            高风险
+        </a>
+        <a href="{{ url_for('members', sort=sort, search=search, risk='medium') }}" 
+           class="btn btn-sm btn-outline {% if risk_filter == 'medium' %}active{% endif %}" 
+           style="color: var(--warning);">
+            中风险
+        </a>
+        <a href="{{ url_for('members', sort=sort, search=search, risk='low') }}" 
+           class="btn btn-sm btn-outline {% if risk_filter == 'low' %}active{% endif %}" 
+           style="color: var(--success);">
+            低风险
+        </a>
+        <a href="{{ url_for('members', sort=sort, search=search, risk='churned') }}" 
+           class="btn btn-sm btn-outline {% if risk_filter == 'churned' %}active{% endif %}" 
+           style="color: var(--gray);">
+            已流失
+        </a>
+    </div>
+    <div class="filter-group" style="margin-left: auto;">
+        <div class="input-group">
+            <span>🔍</span>
+            <input type="text" id="searchInput" placeholder="搜索会员姓名或电话..." value="{{ search }}">
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">会员列表</h2>
+        <div class="filter-group">
+            <span class="filter-label">排序：</span>
+            <select id="sortSelect" class="form-select" style="width: auto;">
+                <option value="risk_desc" {% if sort == 'risk_desc' %}selected{% endif %}>风险评分 ↓</option>
+                <option value="risk_asc" {% if sort == 'risk_asc' %}selected{% endif %}>风险评分 ↑</option>
+                <option value="name" {% if sort == 'name' %}selected{% endif %}>姓名</option>
+                <option value="join_date" {% if sort == 'join_date' %}selected{% endif %}>入会日期</option>
+            </select>
+        </div>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>会员信息</th>
+                    <th>入会时长</th>
+                    <th>月均到访</th>
+                    <th>上次到访</th>
+                    <th>私教课</th>
+                    <th>风险评分</th>
+                    <th>风险等级</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for member in members %}
+                {% set risk = get_risk_level(member.risk_score) %}
+                <tr class="animate-fade-in" style="animation-delay: {{ loop.index0 * 0.02 }}s">
+                    <td>
+                        <div class="member-info">
+                            <div class="avatar {% if member.gender == '女' %}secondary{% endif %}">
+                                {{ member.name[0] }}
+                            </div>
+                            <div>
+                                <div class="member-name">{{ member.name }}</div>
+                                <div class="member-meta">{{ member.gender }} · {{ member.age }}岁 · {{ member.phone }}</div>
+                            </div>
+                            {% if member.is_churned %}
+                            <span class="badge badge-red" style="margin-left: 8px;">已流失</span>
+                            {% endif %}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="badge badge-blue">{{ member.membership_duration }} 个月</span>
+                    </td>
+                    <td>
+                        <strong>{{ member.avg_visits_per_month }}</strong> 次
+                    </td>
+                    <td>
+                        <span class="{% if (date.today() - member.last_visit_date).days >= 30 %}text-danger{% endif %}">
+                            {{ days_ago(member.last_visit_date) }}
+                        </span>
+                    </td>
+                    <td>
+                        {% if member.personal_training_sessions > 0 %}
+                        <span class="badge {% if member.remaining_sessions == 0 %}badge-red{% elif member.remaining_sessions <= 3 %}badge-yellow{% else %}badge-green{% endif %}">
+                            剩余 {{ member.remaining_sessions }}/{{ member.personal_training_sessions }}
+                        </span>
+                        {% else %}
+                        <span class="badge badge-gray">未购买</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div class="risk-score">
+                            <div class="risk-bar">
+                                <div class="risk-bar-fill" style="width: {{ member.risk_score }}%; background: {{ risk.color }};"></div>
+                            </div>
+                            <span style="color: {{ risk.color }};">{{ member.risk_score }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <span class="risk-badge {{ risk.class }}">{{ risk.level }}</span>
+                    </td>
+                    <td>
+                        <div class="actions">
+                            <a href="{{ url_for('member_detail', member_id=member.id) }}" class="btn btn-sm btn-secondary">
+                                查看详情
+                            </a>
+                            {% if not member.is_churned and member.risk_score > 60 %}
+                            <form action="{{ url_for('create_intervention', member_id=member.id) }}" method="POST" style="display: inline;">
+                                <input type="hidden" name="type" value="auto">
+                                <button type="submit" class="btn btn-sm btn-warning" onclick="return confirm('确定要创建智能干预任务吗？')">
+                                    🎯 智能干预
+                                </button>
+                            </form>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.getElementById('sortSelect').addEventListener('change', function() {
+    const params = new URLSearchParams(window.location.search);
+    params.set('sort', this.value);
+    window.location.search = params.toString();
+});
+
+document.getElementById('searchInput').addEventListener('keypress', function(e) {
+    if (e.key === 'Enter') {
+        const params = new URLSearchParams(window.location.search);
+        params.set('search', this.value);
+        window.location.search = params.toString();
+    }
+});
+
+function regenerateData() {
+    if (confirm('确定要重新生成所有模拟数据吗？这将清除现有数据。')) {
+        fetch('{{ url_for("api_recalculate") }}')
+            .then(r => r.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    alert('数据已重新生成！');
+                    window.location.reload();
+                }
+            });
+    }
+}
+</script>
+{% endblock %}

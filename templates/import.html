@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}数据导入 - FitGuard Pro{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">数据导入</h1>
+        <p class="page-subtitle">导入真实会员数据 CSV 文件</p>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">📥 上传会员数据</h2>
+    </div>
+    <div class="card-body">
+        <form id="uploadForm" action="{{ url_for('import_csv') }}" method="POST" enctype="multipart/form-data">
+            <label class="upload-area" id="uploadArea">
+                <input type="file" name="file" id="fileInput" accept=".csv" required>
+                <div class="upload-icon">📁</div>
+                <h3>点击或拖拽文件到此处上传</h3>
+                <p>支持 CSV 格式文件，最大 16MB</p>
+                <button type="button" class="btn btn-primary" onclick="document.getElementById('fileInput').click()">
+                    选择文件
+                </button>
+            </label>
+            
+            <div id="fileInfo" style="display: none; margin-top: 20px; padding: 16px; background: var(--light); border-radius: 8px;">
+                <p style="margin-bottom: 12px;">
+                    <strong>已选择文件：</strong> <span id="fileName"></span>
+                </p>
+                <button type="submit" class="btn btn-primary">
+                    <span>📤</span> 开始导入
+                </button>
+                <button type="button" class="btn btn-secondary" onclick="clearFile()">
+                    取消
+                </button>
+            </div>
+        </form>
+
+        <div class="format-hint">
+            <h4>📋 CSV 文件格式说明</h4>
+            <p style="margin-bottom: 8px; font-size: 0.85rem; color: var(--gray);">
+                CSV 文件应包含以下列（列名支持中英文）：
+            </p>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; font-size: 0.85rem;">
+                <div><code>姓名/name</code> - 会员姓名</div>
+                <div><code>性别/gender</code> - 男/女</div>
+                <div><code>年龄/age</code> - 数字</div>
+                <div><code>入会时长/membership_duration</code> - 月数</div>
+                <div><code>月均到访/avg_visits</code> - 数字</div>
+                <div><code>上次到访/last_visit</code> - 日期 (YYYY-MM-DD)</div>
+                <div><code>私教课/pt_sessions</code> - 购买总数</div>
+                <div><code>剩余课程/remaining</code> - 剩余数量</div>
+                <div><code>入会日期/join_date</code> - 日期</div>
+                <div><code>电话/phone</code> - 联系电话</div>
+                <div><code>邮箱/email</code> - 电子邮箱</div>
+            </div>
+            
+            <div style="margin-top: 16px; padding: 12px; background: white; border-radius: 6px;">
+                <p style="font-size: 0.85rem; font-weight: 600; margin-bottom: 8px;">示例文件内容：</p>
+                <pre style="font-size: 0.75rem; overflow-x: auto; margin: 0; background: var(--light); padding: 8px; border-radius: 4px;">姓名,性别,年龄,入会时长,月均到访,上次到访,私教课,剩余课程,入会日期,电话,邮箱
+张伟,男,32,12,6.5,2026-06-10,20,5,2025-06-15,13800138000,zhangwei@gym.com
+李娜,女,28,6,4.2,2026-06-08,0,0,2026-01-10,13900139000,lina@gym.com</pre>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const uploadArea = document.getElementById('uploadArea');
+const fileInput = document.getElementById('fileInput');
+const fileInfo = document.getElementById('fileInfo');
+const fileName = document.getElementById('fileName');
+
+fileInput.addEventListener('change', function(e) {
+    if (this.files.length > 0) {
+        fileName.textContent = this.files[0].name;
+        fileInfo.style.display = 'block';
+    }
+});
+
+uploadArea.addEventListener('dragover', function(e) {
+    e.preventDefault();
+    this.classList.add('dragover');
+});
+
+uploadArea.addEventListener('dragleave', function(e) {
+    e.preventDefault();
+    this.classList.remove('dragover');
+});
+
+uploadArea.addEventListener('drop', function(e) {
+    e.preventDefault();
+    this.classList.remove('dragover');
+    
+    if (e.dataTransfer.files.length > 0) {
+        const file = e.dataTransfer.files[0];
+        if (file.name.endsWith('.csv')) {
+            fileInput.files = e.dataTransfer.files;
+            fileName.textContent = file.name;
+            fileInfo.style.display = 'block';
+        } else {
+            alert('请上传 CSV 格式的文件');
+        }
+    }
+});
+
+function clearFile() {
+    fileInput.value = '';
+    fileInfo.style.display = 'none';
+}
+</script>
+{% endblock %}

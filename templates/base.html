@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}健身房会员流失预警系统{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="nav-container">
+            <a href="{{ url_for('members') }}" class="nav-logo">
+                <div class="nav-logo-icon">🏋️</div>
+                <span>FitGuard Pro</span>
+            </a>
+            <ul class="nav-menu">
+                <li><a href="{{ url_for('members') }}" class="{% if request.endpoint == 'members' %}active{% endif %}">
+                    <span>📊</span> 会员管理
+                </a></li>
+                <li><a href="{{ url_for('interventions') }}" class="{% if request.endpoint == 'interventions' %}active{% endif %}">
+                    <span>📋</span> 干预任务
+                </a></li>
+                <li><a href="{{ url_for('reports') }}" class="{% if request.endpoint == 'reports' %}active{% endif %}">
+                    <span>📈</span> 留存报告
+                </a></li>
+                <li><a href="{{ url_for('import_csv') }}" class="{% if request.endpoint == 'import_csv' %}active{% endif %}">
+                    <span>📥</span> 数据导入
+                </a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <main class="main-content">
+        <div class="container">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ category if category != 'error' else 'error' }}">
+                            <span>{% if category == 'success' %}✅{% elif category == 'warning' %}⚠️{% elif category == 'error' %}❌{% else %}ℹ️{% endif %}</span>
+                            <span>{{ message }}</span>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

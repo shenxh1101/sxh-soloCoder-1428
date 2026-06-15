@@ -1,0 +1,336 @@
+{% extends "base.html" %}
+
+{% block title %}{{ member.name }} - 会员详情{% endblock %}
+
+{% block content %}
+{% set risk = get_risk_level(member.risk_score) %}
+
+<div class="page-header">
+    <div>
+        <a href="{{ url_for('members') }}" class="btn btn-sm btn-secondary" style="margin-bottom: 12px;">
+            ← 返回列表
+        </a>
+    </div>
+    <div class="actions">
+        {% if not member.is_churned %}
+        <button onclick="openInterventionModal()" class="btn btn-primary">
+            <span>📋</span> 创建干预任务
+        </button>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card" style="margin-bottom: 24px;">
+    <div class="detail-header">
+        <div class="detail-avatar {% if member.gender == '女' %}secondary{% endif %}">
+            {{ member.name[0] }}
+        </div>
+        <div class="detail-info">
+            <h1>{{ member.name }} 
+                {% if member.is_churned %}
+                <span class="badge badge-red">已流失</span>
+                {% endif %}
+            </h1>
+            <p>📱 {{ member.phone }} &nbsp;&nbsp; 📧 {{ member.email }}</p>
+            <p>🏋️ 入会日期：{{ member.join_date.strftime('%Y年%m月%d日') }} · 已入会 {{ member.membership_duration }} 个月</p>
+            {% if member.is_churned %}
+            <p style="color: var(--danger);">⚠️ 流失日期：{{ member.churn_date.strftime('%Y年%m月%d日') if member.churn_date else '未记录' }}</p>
+            {% endif %}
+        </div>
+        <div class="detail-score">
+            <div class="score-value" style="color: {{ risk.color }};">{{ member.risk_score }}</div>
+            <span class="risk-badge {{ risk.class }}">{{ risk.level }}</span>
+        </div>
+    </div>
+</div>
+
+<div class="grid-2" style="margin-bottom: 24px;">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">基本信息</h2>
+        </div>
+        <div class="card-body">
+            <div class="info-grid">
+                <div class="info-item">
+                    <span class="info-label">性别</span>
+                    <span class="info-value">{{ member.gender }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">年龄</span>
+                    <span class="info-value">{{ member.age }} 岁</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">入会时长</span>
+                    <span class="info-value">{{ member.membership_duration }} 个月</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">月均到访</span>
+                    <span class="info-value">{{ member.avg_visits_per_month }} 次</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">上次到访</span>
+                    <span class="info-value">{{ days_ago(member.last_visit_date) }}</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">距今天数</span>
+                    <span class="info-value {% if (date.today() - member.last_visit_date).days >= 30 %}text-danger{% endif %}">
+                        {{ (date.today() - member.last_visit_date).days }} 天
+                    </span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">私教课总数</span>
+                    <span class="info-value">{{ member.personal_training_sessions }} 节</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">剩余课程</span>
+                    <span class="info-value {% if member.remaining_sessions == 0 and member.personal_training_sessions > 0 %}text-danger{% endif %}">
+                        {{ member.remaining_sessions }} 节
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">风险因素分析</h2>
+        </div>
+        <div class="card-body">
+            {% if risk_factors %}
+                {% for factor in risk_factors %}
+                <div class="risk-factor">
+                    <div class="risk-factor-icon">!</div>
+                    <div class="risk-factor-text">
+                        <strong>{{ factor.description }}</strong>
+                        <span>风险分值 +{{ factor.score }} 分</span>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="empty-state">
+                    <div class="empty-state-icon">✅</div>
+                    <h3>暂无风险因素</h3>
+                    <p>该会员当前状况良好，继续保持关注</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="grid-2" style="margin-bottom: 24px;">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">最近到访记录</h2>
+            <a href="{{ url_for('member_predict', member_id=member.id) }}" class="btn btn-sm btn-primary">
+                <span>📅</span> 到访预测
+            </a>
+        </div>
+        <div class="card-body">
+            {% if recent_visits %}
+            <div style="max-height: 300px; overflow-y: auto;">
+                {% for visit in recent_visits %}
+                <div style="display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border);">
+                    <div>
+                        <strong>{{ visit.visit_date.strftime('%Y-%m-%d') }}</strong>
+                        <span class="badge badge-blue" style="margin-left: 8px;">{{ visit.visit_time }}</span>
+                    </div>
+                    <span class="text-gray">{{ days_ago(visit.visit_date) }}</span>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📅</div>
+                <h3>暂无到访记录</h3>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">干预任务</h2>
+        </div>
+        <div class="card-body">
+            {% if interventions %}
+            <div style="max-height: 300px; overflow-y: auto;">
+                {% for intervention in interventions %}
+                <div class="intervention-card {% if intervention.status == 'completed' %}completed{% endif %}">
+                    <div style="display: flex; justify-content: space-between; align-items: start;">
+                        <div>
+                            <div class="intervention-type">{{ intervention.type }}</div>
+                            <div class="intervention-description">{{ intervention.description }}</div>
+                            <div class="intervention-meta">
+                                <span>创建于 {{ intervention.created_at.strftime('%Y-%m-%d') }}</span>
+                                {% if intervention.completed_at %}
+                                <span>完成于 {{ intervention.completed_at.strftime('%Y-%m-%d') }}</span>
+                                {% endif %}
+                            </div>
+                            {% if intervention.notes %}
+                            <div style="margin-top: 8px; padding: 8px; background: white; border-radius: 6px; font-size: 0.85rem;">
+                                <strong>备注：</strong>{{ intervention.notes }}
+                            </div>
+                            {% endif %}
+                        </div>
+                        <span class="status-badge {{ intervention.status }}">
+                            {% if intervention.status == 'pending' %}待处理{% else %}已完成{% endif %}
+                        </span>
+                    </div>
+                    {% if intervention.status == 'pending' %}
+                    <div style="margin-top: 12px;">
+                        <form action="{{ url_for('complete_intervention', intervention_id=intervention.id) }}" method="POST" style="display: flex; gap: 8px;">
+                            <input type="text" name="notes" class="form-input" placeholder="处理备注（可选）" style="flex: 1;">
+                            <button type="submit" class="btn btn-sm btn-success">标记完成</button>
+                        </form>
+                    </div>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📋</div>
+                <h3>暂无干预任务</h3>
+                <p>点击上方按钮创建干预任务</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+{% if predicted_visits %}
+<div class="card" style="margin-bottom: 24px;">
+    <div class="card-header">
+        <h2 class="card-title">未来两周到访预测</h2>
+        <a href="{{ url_for('member_predict', member_id=member.id) }}" class="btn btn-sm btn-primary">
+            查看完整日历 →
+        </a>
+    </div>
+    <div class="card-body">
+        <div class="predicted-list">
+            {% for pred in predicted_visits %}
+            <div class="predicted-item">
+                <div class="predicted-date">
+                    <div class="day">{{ pred.date.split('-')[2] }}</div>
+                    <div class="weekday">{{ pred.weekday }}</div>
+                </div>
+                <div class="predicted-details">
+                    <strong>预测到访时段：{{ pred.time }}</strong>
+                    <span>基于历史到访规律分析</span>
+                </div>
+                <div class="predicted-probability">
+                    <div class="value">{{ pred.probability }}%</div>
+                    <div class="label">预测概率</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">会员状态管理</h2>
+    </div>
+    <div class="card-body">
+        {% if not member.is_churned %}
+        <div style="display: flex; gap: 16px; align-items: center;">
+            <p style="flex: 1;">如果该会员已确认流失，请标记为流失状态以便统计分析。</p>
+            <button onclick="openChurnModal()" class="btn btn-danger">
+                <span>⚠️</span> 标记为流失
+            </button>
+        </div>
+        {% else %}
+        <div style="display: flex; gap: 16px; align-items: center;">
+            <p style="flex: 1;">该会员已标记为流失。如果会员回归，可以恢复为活跃状态。</p>
+            <form action="{{ url_for('unmark_churned', member_id=member.id) }}" method="POST" style="display: inline;">
+                <button type="submit" class="btn btn-success" onclick="return confirm('确定要恢复该会员为活跃状态吗？')">
+                    <span>✅</span> 恢复活跃状态
+                </button>
+            </form>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div id="interventionModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 class="modal-title">创建干预任务</h3>
+            <button class="modal-close" onclick="closeInterventionModal()">&times;</button>
+        </div>
+        <form action="{{ url_for('create_intervention', member_id=member.id) }}" method="POST">
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label">干预类型</label>
+                    <select name="type" class="form-select" required>
+                        <option value="auto">🤖 智能推荐（根据风险因素自动选择）</option>
+                        {% for t in INTERVENTION_TYPES %}
+                        <option value="{{ t.type }}">{{ t.name }} - {{ t.description }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">任务描述（可选）</label>
+                    <textarea name="description" class="form-textarea" placeholder="输入任务的详细描述..."></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeInterventionModal()">取消</button>
+                <button type="submit" class="btn btn-primary">创建任务</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div id="churnModal" class="modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3 class="modal-title">标记为流失</h3>
+            <button class="modal-close" onclick="closeChurnModal()">&times;</button>
+        </div>
+        <form action="{{ url_for('mark_churned', member_id=member.id) }}" method="POST">
+            <div class="modal-body">
+                <p style="margin-bottom: 20px;">确定要将会员 <strong>{{ member.name }}</strong> 标记为流失吗？此操作将更新流失率统计。</p>
+                <div class="form-group">
+                    <label class="form-label">流失日期</label>
+                    <input type="date" name="churn_date" class="form-input" value="{{ date.today().strftime('%Y-%m-%d') }}">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="closeChurnModal()">取消</button>
+                <button type="submit" class="btn btn-danger">确认标记</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function openInterventionModal() {
+    document.getElementById('interventionModal').classList.add('active');
+}
+
+function closeInterventionModal() {
+    document.getElementById('interventionModal').classList.remove('active');
+}
+
+function openChurnModal() {
+    document.getElementById('churnModal').classList.add('active');
+}
+
+function closeChurnModal() {
+    document.getElementById('churnModal').classList.remove('active');
+}
+
+document.querySelectorAll('.modal').forEach(modal => {
+    modal.addEventListener('click', function(e) {
+        if (e.target === this) {
+            this.classList.remove('active');
+        }
+    });
+});
+</script>
+{% endblock %}

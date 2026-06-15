@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}{{ member.name }} - 到访预测{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <a href="{{ url_for('member_detail', member_id=member.id) }}" class="btn btn-sm btn-secondary" style="margin-bottom: 12px;">
+            ← 返回会员详情
+        </a>
+        <h1 class="page-title">到访预测分析</h1>
+        <p class="page-subtitle">{{ member.name }} 的健身规律分析与未来到访预测</p>
+    </div>
+</div>
+
+<div class="grid-2" style="margin-bottom: 24px;">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">📊 历史到访规律（按星期）</h2>
+        </div>
+        <div class="card-body">
+            <div class="weekday-chart">
+                {% set max_count = weekday_data | map(attribute='count') | max | default(1) %}
+                {% for data in weekday_data %}
+                {% set height = (data.count / (max_count if max_count > 0 else 1)) * 100 %}
+                <div class="weekday-bar">
+                    <div class="weekday-bar-value">{{ data.count }}</div>
+                    <div class="weekday-bar-fill" style="height: {{ height if height > 4 else 4 }}%;"></div>
+                    <div class="weekday-bar-label">{{ data.name }}</div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">📈 预测结果说明</h2>
+        </div>
+        <div class="card-body">
+            <div class="info-grid">
+                <div class="info-item">
+                    <span class="info-label">月均到访次数</span>
+                    <span class="info-value">{{ member.avg_visits_per_month }} 次</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">周均到访次数</span>
+                    <span class="info-value">{{ (member.avg_visits_per_month / 4.33) | round(1) }} 次</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">预测周期</span>
+                    <span class="info-value">未来 21 天</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">预测到访天数</span>
+                    <span class="info-value">{{ predicted_visits|length }} 天</span>
+                </div>
+            </div>
+            <div style="margin-top: 20px; padding: 16px; background: var(--light); border-radius: 8px;">
+                <p style="font-size: 0.9rem; color: var(--gray); line-height: 1.6;">
+                    <strong>预测算法说明：</strong>
+                    基于会员最近100次到访记录，分析其在不同星期几的到访频率分布，
+                    结合月均到访次数，使用概率模型预测未来21天内最可能到访的日期。
+                    预测结果仅供参考，实际到访可能受多种因素影响。
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom: 24px;">
+    <div class="card-header">
+        <h2 class="card-title">📅 未来三周到访预测日历</h2>
+    </div>
+    <div class="card-body">
+        {% set calendar_start = today %}
+        {% set total_days = 21 %}
+        
+        <div class="calendar">
+            {% for day_name in ['一', '二', '三', '四', '五', '六', '日'] %}
+            <div class="calendar-header">{{ day_name }}</div>
+            {% endfor %}
+            
+            {% set start_weekday = calendar_start.weekday() %}
+            {% for i in range(start_weekday) %}
+            <div class="calendar-day other-month"></div>
+            {% endfor %}
+            
+            {% for offset in range(total_days) %}
+            {% set current_date = calendar_start + timedelta(days=offset) %}
+            {% set current_date_str = current_date.strftime('%Y-%m-%d') %}
+            {% set is_predicted = predicted_visits | selectattr('date', 'equalto', current_date_str) | list | length > 0 %}
+            {% set predicted = predicted_visits | selectattr('date', 'equalto', current_date_str) | first %}
+            
+            <div class="calendar-day {% if current_date == today %}today{% endif %} {% if is_predicted %}predicted{% endif %}"
+                 title="{% if is_predicted %}预测到访：{{ predicted.time }} ({{ predicted.probability }}%){% elif current_date == today %}今天{% endif %}">
+                {{ current_date.day }}
+                {% if is_predicted %}
+                <div class="dot green"></div>
+                {% elif current_date == today %}
+                <div class="dot blue"></div>
+                {% endif %}
+            </div>
+            {% endfor %}
+            
+            {% set remaining = (7 - ((start_weekday + total_days) % 7)) % 7 %}
+            {% for i in range(remaining) %}
+            <div class="calendar-day other-month"></div>
+            {% endfor %}
+        </div>
+        
+        <div class="calendar-legend">
+            <div class="legend-item">
+                <div class="legend-box today"></div>
+                <span>今天</span>
+            </div>
+            <div class="legend-item">
+                <div class="legend-box predicted"></div>
+                <span>预测到访日</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">🎯 预测到访详情列表</h2>
+    </div>
+    <div class="card-body">
+        {% if predicted_visits %}
+        <div class="predicted-list">
+            {% for pred in predicted_visits %}
+            <div class="predicted-item animate-fade-in" style="animation-delay: {{ loop.index0 * 0.1 }}s">
+                <div class="predicted-date">
+                    <div class="day">{{ pred.date.split('-')[2] }}</div>
+                    <div class="weekday">{{ pred.weekday }}</div>
+                </div>
+                <div class="predicted-details">
+                    <strong>预测到访时段：{{ pred.time }}</strong>
+                    <span>{{ pred.date }} · 基于历史 {{ pred.weekday }} 的到访规律分析</span>
+                </div>
+                <div class="predicted-probability">
+                    <div class="value">{{ pred.probability }}%</div>
+                    <div class="label">预测概率</div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon">📅</div>
+            <h3>无法生成预测</h3>
+            <p>该会员的到访记录不足（至少需要5次），无法进行准确的到访预测。</p>
+            <p style="font-size: 0.85rem; color: var(--gray);">建议积累更多到访数据后再尝试。</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+
+{% block title %}会员留存报告 - FitGuard Pro{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">会员留存分析报告</h1>
+        <p class="page-subtitle">基于 {{ total_members }} 名会员的流失数据分析</p>
+    </div>
+    <div class="actions">
+        <button onclick="location.reload()" class="btn btn-secondary">
+            <span>🔄</span> 刷新数据
+        </button>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.1s">
+        <div class="stat-icon primary">👥</div>
+        <div class="stat-value">{{ total_members }}</div>
+        <div class="stat-label">总会员数</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.2s">
+        <div class="stat-icon danger">📉</div>
+        <div class="stat-value">{{ monthly_data[-1].churned if monthly_data else 0 }}</div>
+        <div class="stat-label">本月流失</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.3s">
+        <div class="stat-icon warning">📊</div>
+        <div class="stat-value">{{ monthly_data[-1].rate if monthly_data else 0 }}%</div>
+        <div class="stat-label">本月流失率</div>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom: 24px;">
+    <div class="card-header">
+        <h2 class="card-title">📈 月度流失率趋势</h2>
+        <span class="badge badge-blue">最近 {{ monthly_data|length }} 个月</span>
+    </div>
+    <div class="card-body">
+        {% if monthly_data %}
+        <div class="chart-container">
+            {% set max_rate = monthly_data | map(attribute='rate') | max | default(10) %}
+            {% for data in monthly_data %}
+            {% set height = (data.rate / (max_rate if max_rate > 0 else 1)) * 100 %}
+            <div class="chart-bar">
+                <div class="chart-bar-value">{{ data.rate }}%</div>
+                <div class="chart-bar-fill {% if data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
+                     style="height: {{ height if height > 4 else 4 }}%;"></div>
+                <div class="chart-bar-label">{{ data.month }}</div>
+                <div class="chart-bar-label" style="font-size: 0.75rem; color: var(--gray);">
+                    流失 {{ data.churned }}/{{ data.total }}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-state-icon">📊</div>
+            <h3>暂无月度数据</h3>
+            <p>请先在会员详情页手动标记部分会员为流失状态，以便生成统计报告</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="grid-2" style="margin-bottom: 24px;">
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">👥 各年龄段流失率对比</h2>
+        </div>
+        <div class="card-body">
+            {% if age_data %}
+            <div class="chart-container" style="height: 280px;">
+                {% set max_age_rate = age_data | map(attribute='rate') | max | default(10) %}
+                {% for data in age_data %}
+                {% set height = (data.rate / (max_age_rate if max_age_rate > 0 else 1)) * 100 %}
+                <div class="chart-bar">
+                    <div class="chart-bar-value">{{ data.rate }}%</div>
+                    <div class="chart-bar-fill {% if data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
+                         style="height: {{ height if height > 4 else 4 }}%;"></div>
+                    <div class="chart-bar-label">{{ data.group }}</div>
+                    <div class="chart-bar-label" style="font-size: 0.75rem;">
+                        {{ data.churned }}/{{ data.total }}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📊</div>
+                <h3>暂无年龄数据</h3>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h2 class="card-title">🚻 性别流失率对比</h2>
+        </div>
+        <div class="card-body">
+            {% if gender_data %}
+            <div class="chart-container" style="height: 280px; justify-content: center; max-width: 400px; margin: 0 auto;">
+                {% set max_gender_rate = gender_data | map(attribute='rate') | max | default(10) %}
+                {% for data in gender_data %}
+                {% set height = (data.rate / (max_gender_rate if max_gender_rate > 0 else 1)) * 100 %}
+                <div class="chart-bar" style="flex: 0 0 120px;">
+                    <div class="chart-bar-value">{{ data.rate }}%</div>
+                    <div class="chart-bar-fill {% if data.rate >= 5 %}danger{% elif data.rate >= 3 %}warning{% else %}success{% endif %}" 
+                         style="height: {{ height if height > 4 else 4 }}%;"></div>
+                    <div class="chart-bar-label" style="font-size: 1.1rem; font-weight: 700;">
+                        {% if data.gender == '男' %}👨 {{ data.gender }}{% else %}👩 {{ data.gender }}{% endif %}
+                    </div>
+                    <div class="chart-bar-label" style="font-size: 0.8rem;">
+                        流失 {{ data.churned }}/{{ data.total }}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📊</div>
+                <h3>暂无性别数据</h3>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">📋 详细数据统计表</h2>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>月份</th>
+                    <th>会员总数</th>
+                    <th>流失人数</th>
+                    <th>流失率</th>
+                    <th>状态</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for data in monthly_data %}
+                <tr class="animate-fade-in" style="animation-delay: {{ loop.index0 * 0.05 }}s">
+                    <td><strong>{{ data.month }}</strong></td>
+                    <td>{{ data.total }}</td>
+                    <td>{{ data.churned }}</td>
+                    <td>
+                        <div class="risk-score">
+                            <div class="risk-bar">
+                                <div class="risk-bar-fill" 
+                                     style="width: {{ data.rate }}%; 
+                                            background: {% if data.rate >= 5 %}#ef4444{% elif data.rate >= 3 %}#f59e0b{% else %}#10b981{% endif %};"></div>
+                            </div>
+                            <span style="color: {% if data.rate >= 5 %}#ef4444{% elif data.rate >= 3 %}#f59e0b{% else %}#10b981{% endif %};">
+                                {{ data.rate }}%
+                            </span>
+                        </div>
+                    </td>
+                    <td>
+                        {% if data.rate >= 5 %}
+                        <span class="badge badge-red">高风险</span>
+                        {% elif data.rate >= 3 %}
+                        <span class="badge badge-yellow">需关注</span>
+                        {% else %}
+                        <span class="badge badge-green">健康</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

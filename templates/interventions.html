@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+
+{% block title %}干预任务管理 - FitGuard Pro{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">干预任务管理</h1>
+        <p class="page-subtitle">管理高风险会员的干预任务和跟进状态</p>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.1s">
+        <div class="stat-icon warning">⏳</div>
+        <div class="stat-value">{{ stats.pending }}</div>
+        <div class="stat-label">待处理任务</div>
+    </div>
+    <div class="stat-card animate-fade-in" style="animation-delay: 0.2s">
+        <div class="stat-icon success">✅</div>
+        <div class="stat-value">{{ stats.completed }}</div>
+        <div class="stat-label">已完成任务</div>
+    </div>
+</div>
+
+<div class="filters">
+    <div class="filter-group">
+        <span class="filter-label">状态筛选：</span>
+        <a href="{{ url_for('interventions', status='pending') }}" 
+           class="btn btn-sm btn-outline {% if status == 'pending' %}active{% endif %}" 
+           style="color: var(--warning);">
+            待处理
+        </a>
+        <a href="{{ url_for('interventions', status='completed') }}" 
+           class="btn btn-sm btn-outline {% if status == 'completed' %}active{% endif %}" 
+           style="color: var(--success);">
+            已完成
+        </a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">{% if status == 'pending' %}待处理{% else %}已完成{% endif %}任务列表</h2>
+    </div>
+    <div class="card-body">
+        {% if interventions %}
+            {% for intervention in interventions %}
+            <div class="intervention-card {% if intervention.status == 'completed' %}completed{% endif %} animate-fade-in" style="animation-delay: {{ loop.index0 * 0.05 }}s">
+                <div style="display: flex; justify-content: space-between; align-items: start;">
+                    <div style="flex: 1;">
+                        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 8px;">
+                            <div class="avatar {% if intervention.member.gender == '女' %}secondary{% endif %}">
+                                {{ intervention.member.name[0] }}
+                            </div>
+                            <div>
+                                <div style="display: flex; align-items: center; gap: 12px;">
+                                    <strong style="font-size: 1.05rem;">{{ intervention.member.name }}</strong>
+                                    <span class="risk-badge {{ get_risk_level(intervention.member.risk_score).class }}">
+                                        风险 {{ intervention.member.risk_score }} 分
+                                    </span>
+                                </div>
+                                <div class="member-meta">{{ intervention.member.gender }} · {{ intervention.member.age }}岁 · {{ intervention.member.phone }}</div>
+                            </div>
+                        </div>
+                        <div class="intervention-type" style="margin-top: 12px;">{{ intervention.type }}</div>
+                        <div class="intervention-description">{{ intervention.description }}</div>
+                        <div class="intervention-meta">
+                            <span>创建于 {{ intervention.created_at.strftime('%Y-%m-%d %H:%M') }}</span>
+                            {% if intervention.completed_at %}
+                            <span>完成于 {{ intervention.completed_at.strftime('%Y-%m-%d %H:%M') }}</span>
+                            {% endif %}
+                        </div>
+                        {% if intervention.notes %}
+                        <div style="margin-top: 12px; padding: 12px; background: white; border-radius: 8px; font-size: 0.9rem;">
+                            <strong>📝 处理备注：</strong>{{ intervention.notes }}
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 8px; align-items: flex-end;">
+                        <span class="status-badge {{ intervention.status }}">
+                            {% if intervention.status == 'pending' %}待处理{% else %}已完成{% endif %}
+                        </span>
+                        <a href="{{ url_for('member_detail', member_id=intervention.member_id) }}" class="btn btn-sm btn-secondary">
+                            查看会员
+                        </a>
+                    </div>
+                </div>
+                {% if intervention.status == 'pending' %}
+                <div style="margin-top: 16px;">
+                    <form action="{{ url_for('complete_intervention', intervention_id=intervention.id) }}" method="POST" style="display: flex; gap: 8px;">
+                        <input type="text" name="notes" class="form-input" placeholder="输入处理结果备注（可选）" style="flex: 1;">
+                        <button type="submit" class="btn btn-success">
+                            <span>✅</span> 标记完成
+                        </button>
+                    </form>
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="empty-state">
+                <div class="empty-state-icon">📋</div>
+                <h3>暂无{% if status == 'pending' %}待处理{% else %}已完成{% endif %}任务</h3>
+                <p>{% if status == 'pending' %}所有干预任务已完成，干得漂亮！{% else %}还没有已完成的任务记录{% endif %}</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
